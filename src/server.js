@@ -45,7 +45,10 @@ app.use((err, _req, res, _next) => {
 const every = (ms, name, fn) => setInterval(() => fn().catch((e) => console.error(name, e)), ms).unref();
 
 async function main() {
-  if (config.onRailway && !config.hasDatabaseUrl) console.warn("⚠️  DATABASE_URL yo'q: Railway'da + New → Database → PostgreSQL qo'shing va servisga DATABASE_URL = ${{Postgres.DATABASE_URL}} bering.");
+  if (config.onRailway && !config.hasDatabaseUrl) {
+    console.error("❌ DATABASE_URL yo'q. Railway: Rentify servisi → Variables → New Variable → nomi DATABASE_URL, qiymati ${{Postgres.DATABASE_URL}} → Deploy.");
+    process.exit(1);
+  }
   await db.init();
   await seed();
   await expireRentals();
