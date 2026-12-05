@@ -34,6 +34,9 @@ const config = {
   initDataMaxAgeSec: Number(e.INITDATA_MAX_AGE || 86400),
   // DEV only: lets you open the app in a normal browser as a fake user. Ignored in production.
   devAuth: e.DEV_AUTH === '1' && e.NODE_ENV !== 'production',
+  telegramApi: (e.TG_API_BASE || 'https://api.telegram.org').replace(/\/$/, ''), // tests point this at a mock
+  userbotApiId: Number(e.TG_API_ID || 0),          // my.telegram.org -> API development tools
+  userbotApiHash: e.TG_API_HASH || '',
   timezoneOffsetMin: Number(e.TZ_OFFSET_MIN || 300), // Asia/Tashkent = UTC+5, used for "daily" limits
 };
 

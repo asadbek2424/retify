@@ -36,6 +36,7 @@ const ROUTES = [
   ['/', P.home], ['/catalog', P.catalog], ['/product/:id', P.product], ['/rent', P.rent], ['/spin', P.spin],
   ['/premium', P.premium], ['/tasks', P.tasks], ['/bonuses', P.bonuses], ['/friends', P.friends], ['/history', P.history],
   ['/profile', P.profile], ['/wallet', P.wallet], ['/collection', P.collection], ['/settings', P.settings], ['/notifications', P.notifications],
+  ['/pay/:id', P.cardPay],
 ];
 function match(path) {
   for (const [pat, page] of ROUTES) {

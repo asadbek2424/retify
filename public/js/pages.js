@@ -1,5 +1,5 @@
 // Pages. Each page: { nav, back, render(ctx) -> html, mount?(root, ctx), actions: { name(btn, arg, ctx) } }
-import { api, newKey, tg } from './api.js';
+import { api, newKey, tg, upload } from './api.js';
 import {
   A, esc, fmt, som, dateStr, dateTime, timeLeft, icon, haptic,
   PrimaryButton, SecondaryButton, VipBadge, StatusTag, UserAvatar, BalanceCard, PromoBanner, CategoryCard, GiftCard,
@@ -22,13 +22,26 @@ async function copyText(text) {
   try { await navigator.clipboard.writeText(text); ToastNotification('Nusxalandi'); }
   catch { ToastNotification("Nusxalab bo'lmadi. Matnni bosib turib nusxalang.", 'err'); }
 }
-function insufficient(need, what) {
+function insufficient(need, what, cardOrder) {
+  const card = cardOrder && cardEnabled();
   const b = openSheet('Balans yetarli emas', `
     <p class="muted" style="margin:0 0 6px">«${esc(what)}» uchun yana <b style="color:#fff">${som(need)}</b> kerak.</p>
     <div class="box surface soft" style="margin:12px 0"><div class="kv"><span>Balansingiz</span><b>${som(store.me.user.balance)}</b></div></div>
-    ${PrimaryButton({ label: "Hisobni to'ldirish", action: 'go:/wallet', iconName: 'plus' })}`);
+    ${card ? PrimaryButton({ label: "Karta orqali to'lash", attrs: 'id="insCard"', iconName: 'card' }) + '<div style="height:10px"></div>' + SecondaryButton({ label: "Hisobni to'ldirish", action: 'go:/wallet', iconName: 'plus' })
+    : PrimaryButton({ label: "Hisobni to'ldirish", action: 'go:/wallet', iconName: 'plus' })}`);
+  if (card) b.querySelector('#insCard').onclick = (e) => startCardPayment(e.currentTarget, cardOrder);
   haptic('warning');
   return b;
+}
+
+/* ---------- card payment (unique amount, confirmed automatically from the bank message) ---------- */
+const cardEnabled = () => !!(store.config && store.config.payments && store.config.payments.card);
+const cardButton = (id) => (cardEnabled() ? `<div style="height:10px"></div>${SecondaryButton({ label: "Karta orqali to'lash", attrs: `id="${id}"`, iconName: 'card' })}` : '');
+function startCardPayment(btn, body) {
+  return run(btn, async () => {
+    const r = await api('/card/payments', { method: 'POST', body, idem: newKey() });
+    go('/pay/' + r.payment.id);
+  }, { ok: false }).catch(() => {});
 }
 
 /* =================================== HOME =================================== */
@@ -156,19 +169,28 @@ export const product = {
 
 function buySheet(p, ctx) {
   const price = p.vipPrice || p.price;
-  if (store.me.user.balance < price) return insufficient(price - store.me.user.balance, p.name);
+  const enough = store.me.user.balance >= price;
   const key = newKey(); // one key per confirmation dialog: double taps can't create two orders
   const body = openSheet('Xaridni tasdiqlang', `
     <div class="row"><span class="thumb"><img src="${esc(p.image)}" alt=""></span><span class="mid"><b>${esc(p.name)}</b><small>${p.type === 'game' ? "O'yin valyutasi" : "Telegram sovg'asi"}</small></span></div>
     ${p.needsInput === 'player_id' ? `<label class="field"><span>O'yinchi ID</span><input id="pid" inputmode="numeric" maxlength="15" placeholder="Masalan: 5123456789" autocomplete="off"><div class="err" id="pidErr"></div></label>` : ''}
-    <div class="box surface soft"><div class="kv"><span>Narx</span><b>${som(price)}</b></div><div class="kv"><span>Balansingiz</span><b>${som(store.me.user.balance)}</b></div><div class="kv"><span>Xariddan keyin</span><b>${som(store.me.user.balance - price)}</b></div></div>
-    <div style="height:14px"></div>${PrimaryButton({ label: 'Tasdiqlash', attrs: 'id="confirmBuy"' })}`);
-  body.querySelector('#confirmBuy').onclick = (e) => {
-    let input;
-    if (p.needsInput === 'player_id') {
-      input = body.querySelector('#pid').value.trim();
-      if (!/^\d{5,15}$/.test(input)) { body.querySelector('#pidErr').textContent = "ID 5–15 ta raqamdan iborat bo'lishi kerak"; haptic('error'); return; }
-    }
+    <div class="box surface soft"><div class="kv"><span>Narx</span><b>${som(price)}</b></div><div class="kv"><span>Balansingiz</span><b>${som(store.me.user.balance)}</b></div>${enough ? `<div class="kv"><span>Xariddan keyin</span><b>${som(store.me.user.balance - price)}</b></div>` : ''}</div>
+    <div style="height:14px"></div>${enough || !cardEnabled()
+      ? PrimaryButton({ label: enough ? "Balansdan to'lash" : 'Tasdiqlash', attrs: 'id="confirmBuy"' }) + cardButton('cardBuy')
+      : PrimaryButton({ label: "Karta orqali to'lash", attrs: 'id="cardBuy"', iconName: 'card' }) + '<div style="height:10px"></div>' + SecondaryButton({ label: "Hisobni to'ldirish", action: 'go:/wallet', iconName: 'plus' })}`);
+  const readInput = () => {
+    if (p.needsInput !== 'player_id') return undefined;
+    const v = body.querySelector('#pid').value.trim();
+    if (!/^\d{5,15}$/.test(v)) { body.querySelector('#pidErr').textContent = "ID 5–15 ta raqamdan iborat bo'lishi kerak"; haptic('error'); return null; }
+    return v;
+  };
+  const card = body.querySelector('#cardBuy');
+  if (card) card.onclick = (e) => { const input = readInput(); if (input !== null) startCardPayment(e.currentTarget, { kind: 'purchase', productId: p.id, input }); };
+  const confirm = body.querySelector('#confirmBuy');
+  if (confirm) confirm.onclick = (e) => {
+    const input = readInput();
+    if (input === null) return;
+    if (store.me.user.balance < price) return insufficient(price - store.me.user.balance, p.name, { kind: 'purchase', productId: p.id, input });
     run(e.currentTarget, async () => {
       const r = await api('/purchase', { method: 'POST', body: { productId: p.id, input }, idem: key });
       setBalance(r.balance); store.me.myGifts += p.type === 'gift' ? 1 : 0;
@@ -180,7 +202,7 @@ function buySheet(p, ctx) {
           ${PrimaryButton({ label: p.type === 'gift' ? "Mening sovg'alarim" : 'Xaridlar tarixi', action: p.type === 'gift' ? 'go:/collection' : 'go:/history?tab=purchases' })}`);
         haptic('ok'); refreshMe();
       }, 500);
-    }).catch((err) => { if (err.code === 'INSUFFICIENT_FUNDS') insufficient(err.extra.need || price, p.name); });
+    }).catch((err) => { if (err.code === 'INSUFFICIENT_FUNDS') insufficient(err.extra.need || price, p.name, { kind: 'purchase', productId: p.id, input }); });
   };
 }
 
@@ -193,7 +215,7 @@ function rentSheet(p, ctx) {
     <div class="chips" id="days" style="margin-bottom:6px">${days.map((d) => `<button class="chip ${d === sel ? 'on' : ''}" data-d="${d}">${d} kun</button>`).join('')}</div>
     <div class="box surface soft" id="qbox">${LoadingIndicator()}</div>
     <div class="total"><span>Jami</span><b id="qtotal" class="mono">—</b></div>
-    ${PrimaryButton({ label: 'Ijarani tasdiqlash', attrs: 'id="confirmRent" disabled' })}
+    ${PrimaryButton({ label: 'Ijarani tasdiqlash', attrs: 'id="confirmRent" disabled' })}${cardButton('cardRent')}
     <p class="small muted center" style="margin:10px 0 0">Muddat tugashidan oldin eslatma yuboriladi.</p>`);
   const btn = body.querySelector('#confirmRent');
   async function load() {
@@ -209,9 +231,12 @@ function rentSheet(p, ctx) {
     } catch (e) { body.querySelector('#qbox').innerHTML = `<p class="small" style="color:var(--err)">${esc(e.message)}</p>`; }
   }
   body.querySelector('#days').onclick = (e) => { const c = e.target.closest('[data-d]'); if (!c) return; sel = Number(c.dataset.d); body.querySelectorAll('#days .chip').forEach((x) => x.classList.toggle('on', x === c)); haptic(); load(); };
+  const rentOrder = () => ({ kind: 'rent', productId: p.id, days: sel });
+  const cardBtn = body.querySelector('#cardRent');
+  if (cardBtn) cardBtn.onclick = (e) => { if (quote) startCardPayment(e.currentTarget, rentOrder()); };
   btn.onclick = () => {
     if (!quote) return;
-    if (store.me.user.balance < quote.total) return insufficient(quote.total - store.me.user.balance, p.name + ' ijarasi');
+    if (store.me.user.balance < quote.total) return insufficient(quote.total - store.me.user.balance, p.name + ' ijarasi', rentOrder());
     run(btn, async () => {
       const r = await api('/rent', { method: 'POST', body: { productId: p.id, days: sel }, idem: key });
       setBalance(r.balance);
@@ -221,7 +246,7 @@ function rentSheet(p, ctx) {
           <p class="center muted" style="margin:0 0 16px">${dateTime(r.endsAt)} gacha faol.</p>${PrimaryButton({ label: 'Faol ijaralarim', action: 'go:/collection' })}`);
         haptic('ok'); refreshMe(); if (ctx.page === product || ctx.page === rent) rerender();
       }, 500);
-    }).catch((err) => { if (err.code === 'INSUFFICIENT_FUNDS') insufficient(err.extra.need || quote.total, p.name); else if (err.code === 'NOT_AVAILABLE') load(); });
+    }).catch((err) => { if (err.code === 'INSUFFICIENT_FUNDS') insufficient(err.extra.need || quote.total, p.name, rentOrder()); else if (err.code === 'NOT_AVAILABLE') load(); });
   };
   load();
 }
@@ -478,10 +503,19 @@ export const wallet = {
     const cfg = store.config, rate = cfg.starRate;
     const packs = [50, 100, 250, 500, 1000];
     ctx.data.stars = ctx.data.stars || 100;
-    const pay = await api('/history?type=payments');
+    const [pay, cards] = await Promise.all([api('/history?type=payments'), cfg.payments.card ? api('/card/payments') : { items: [] }]);
+    const open = cards.items.filter((x) => x.status === 'pending' || x.status === 'review');
     return `
     ${TopBar({ title: "Balans va to'lovlar" })}
     <div class="surface balance-card big" style="cursor:default"><span class="l"><small>Balans</small><div class="amt mono" data-balance>${som(store.me.user.balance)}</div></span><span class="glow-line"></span></div>
+    ${open.length ? `<div class="h2">To'lanmagan to'lovlar</div><div class="surface soft box">${open.map((x) => `<button class="kv pay-open" data-action="go:/pay/${x.id}"><span>#${x.id} · ${x.product ? esc(x.product.name) : "Balans to'ldirish"}<br><small>${x.status === 'review' ? 'Chek tekshirilmoqda' : 'Kutilmoqda · ' + timeLeft(x.expiresAt)}</small></span><b class="mono">${som(x.amount)}</b></button>`).join('')}</div>` : ''}
+    ${cfg.payments.card ? `<div class="h2">Karta orqali to'ldirish</div>
+      <div class="surface soft" style="padding:14px">
+        <label class="field" style="margin-top:0"><span>Summa, so'm</span><input id="cardAmt" inputmode="numeric" autocomplete="off" placeholder="50 000" value="${ctx.data.cardAmt ? fmt(ctx.data.cardAmt) : ''}"><div class="err" id="cardErr"></div></label>
+        <div class="chips" style="margin-bottom:12px">${[20000, 50000, 100000, 200000].map((v) => `<button class="chip" data-action="card-preset:${v}">${fmt(v)}</button>`).join('')}</div>
+        ${PrimaryButton({ label: "Karta orqali to'ldirish", action: 'card-topup', iconName: 'card' })}
+        <p class="small muted" style="margin:10px 0 0">Pul kartaga tushishi bilan balans avtomatik to'ldiriladi, odatda 1–2 daqiqada.</p>
+      </div>` : ''}
     <div class="h2">Telegram Stars orqali to'ldirish</div>
     ${cfg.payments.stars ? `
       <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" id="packs">${packs.map((s) => `<button class="plan ${s === ctx.data.stars ? 'on' : ''}" data-action="pack:${s}" style="flex-direction:column;align-items:flex-start;gap:2px;padding:12px"><b style="font-size:16px">${s} ★</b><small class="muted">${som(s * rate)}</small></button>`).join('')}</div>
@@ -489,11 +523,21 @@ export const wallet = {
       ${PrimaryButton({ label: "Stars bilan to'lash", action: 'topup' })}
       <p class="small muted center" style="margin:10px 0 0">1 ★ = ${som(rate)}. To'lov Telegram oynasida tasdiqlanadi.</p>`
     : `<div class="surface soft" style="padding:14px"><b>To'lov hali ulanmagan.</b><p class="small muted" style="margin:4px 0 0">Administrator BOT_TOKEN ni sozlagach, Stars orqali to'lash ishlaydi.</p></div>`}
-    ${cfg.supportUsername ? `<div class="h2">Karta orqali</div><div class="surface soft" style="padding:14px"><p class="small muted" style="margin:0 0 10px">Karta orqali to'ldirish uchun administratorga yozing va ID raqamingizni yuboring: <b style="color:#fff">${store.me.user.id}</b></p>${SecondaryButton({ label: 'Administratorga yozish', action: 'link:https://t.me/' + esc(cfg.supportUsername), iconName: 'send' })}</div>` : ''}
+    ${!cfg.payments.card && cfg.supportUsername ? `<div class="h2">Karta orqali</div><div class="surface soft" style="padding:14px"><p class="small muted" style="margin:0 0 10px">Karta orqali to'ldirish uchun administratorga yozing va ID raqamingizni yuboring: <b style="color:#fff">${store.me.user.id}</b></p>${SecondaryButton({ label: 'Administratorga yozish', action: 'link:https://t.me/' + esc(cfg.supportUsername), iconName: 'send' })}</div>` : ''}
     <div class="h2">To'lovlar tarixi</div>
     ${pay.items.length ? `<div class="surface soft box">${pay.items.slice(0, 30).map((x) => ledgerRow(x)).join('')}</div>` : EmptyState({ title: "Hali amaliyot yo'q", image: A + 'ui-elements/profile-wallet.png' })}`;
   },
+  mount(root, ctx) {
+    const inp = root.querySelector('#cardAmt');
+    if (inp) inp.oninput = () => { const v = Number(inp.value.replace(/\D/g, '').slice(0, 8)); ctx.data.cardAmt = v; inp.value = v ? fmt(v) : ''; root.querySelector('#cardErr').textContent = ''; };
+  },
   actions: {
+    'card-preset': (_b, v, ctx) => { ctx.data.cardAmt = Number(v); ctx.root.querySelector('#cardAmt').value = fmt(v); ctx.root.querySelector('#cardErr').textContent = ''; haptic(); },
+    'card-topup': (btn, _a, ctx) => {
+      const v = ctx.data.cardAmt || 0;
+      if (v < 1000 || v > 20000000) { ctx.root.querySelector('#cardErr').textContent = "Summa 1 000 dan 20 000 000 so'mgacha"; haptic('error'); return; }
+      startCardPayment(btn, { kind: 'topup', amount: v });
+    },
     pack: (_b, s, ctx) => { ctx.data.stars = Number(s); ctx.root.querySelectorAll('#packs .plan').forEach((x) => x.classList.toggle('on', x.dataset.action === 'pack:' + s)); ctx.root.querySelector('#packSum').textContent = som(Number(s) * store.config.starRate); haptic(); },
     topup: (btn, _a, ctx) => run(btn, async () => {
       if (!tg || !tg.openInvoice) throw new Error("To'lov faqat Telegram ilovasi ichida ishlaydi.");
@@ -509,6 +553,112 @@ export const wallet = {
       else if (status === 'failed') throw new Error("To'lov amalga oshmadi. Qayta urinib ko'ring.");
       else throw Object.assign(new Error("To'lov kutilmoqda"), { quiet: true });
     }, { ok: true }).catch(() => {}),
+  },
+};
+
+/* =================================== CARD PAYMENT =================================== */
+const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const payWhat = (p) => (p.product ? `${esc(p.product.name)}${p.kind === 'rent' ? ` · ${p.days} kun ijara` : ''}` : "Balans to'ldirish");
+
+function payView(p) {
+  const head = (img, title, text) => `<div class="center pay-state"><img class="float prize-art" src="${A}${img}" alt=""><h3>${title}</h3><p class="muted">${text}</p></div>`;
+  if (p.status === 'paid') {
+    const order = p.kind !== 'topup';
+    return head('ui-elements/profile-wallet.png', "To'lov qabul qilindi", order
+      ? (p.orderId ? `${payWhat(p)} · buyurtma #${p.orderId}.${p.extra ? ` Qo'shimcha ${som(p.extra)} balansingizda.` : ''}` : `${som(p.amount)} balansingizga tushdi, lekin buyurtma bajarilmadi. Administrator bilan bog'laning yoki balansdan qayta xarid qiling.`)
+      : `<b style="color:#fff">+${som(p.amount)}</b> balansingizga qo'shildi.`)
+      + (order ? PrimaryButton({ label: p.kind === 'rent' ? 'Faol ijaralarim' : 'Xaridlar tarixi', action: p.kind === 'rent' ? 'go:/collection' : 'go:/history?tab=purchases' }) : PrimaryButton({ label: 'Balansga', action: 'go:/wallet' }));
+  }
+  if (p.status === 'cancelled') {
+    const why = { timeout: "To'lov vaqti tugadi. Pul o'tkazgan bo'lsangiz, tushishi bilan baribir hisobga olinadi yoki administrator tekshiradi.", rejected: "Administrator chekni tasdiqlamadi. Savol bo'lsa yordamga yozing.", user: "To'lov bekor qilindi." }[p.cancelReason] || "To'lov bekor qilindi.";
+    return head('ui-elements/profile-history.png', 'Bekor qilindi', why) + PrimaryButton({ label: p.product ? 'Mahsulotga qaytish' : 'Balans sahifasi', action: p.product ? 'go:/catalog?type=gift' : 'go:/wallet' });
+  }
+  const review = p.status === 'review';
+  return `
+    <div class="surface pay-card">
+      <small>${review ? "To'lov summasi" : "Aynan shu summani o'tkazing"}</small>
+      <div class="pay-amt mono">${som(p.amount)}</div>
+      ${review ? '' : `<button class="btn btn-secondary btn-sm pay-copy" data-action="pay-copy:${p.amount}">${icon('copy')} Summani nusxalash</button>`}
+      ${p.extra ? `<p class="small muted" style="margin:10px 0 0">Oxiridagi <b style="color:#fff">${som(p.extra)}</b> to'lovingizni avtomatik aniqlash uchun. U ${p.kind === 'topup' ? 'balansingizga qo\'shiladi' : 'balansingizda qoladi'}.</p>` : ''}
+    </div>
+    ${review ? `<div class="surface soft pay-review">${icon('clock')}<span><b>Chek tekshirilmoqda</b><small class="muted">Administrator tasdiqlashi bilan xabar olasiz. Bank xabari kelsa, avtomatik tasdiqlanadi.</small></span></div>` : ''}
+    <div class="surface soft box" style="margin-top:12px">
+      ${p.card ? `<div class="kv"><span>Karta</span><b class="mono"><button class="copy-inline" data-action="pay-copy:${esc(p.card.number.replace(/ /g, ''))}">${esc(p.card.number)} ${icon('copy')}</button></b></div>` : ''}
+      ${p.card && p.card.holder ? `<div class="kv"><span>Karta egasi</span><b>${esc(p.card.holder)}</b></div>` : ''}
+      <div class="kv"><span>To'lov</span><b>${payWhat(p)}</b></div>
+      ${review ? '' : `<div class="kv"><span>Qolgan vaqt</span><b class="mono" id="payLeft">${mmss(p.expiresAt - Date.now())}</b></div>`}
+    </div>
+    ${review ? '' : `<ol class="pay-steps">
+      <li>Bank ilovangizda shu kartaga <b>${som(p.amount)}</b> o'tkazing.</li>
+      <li>Pul tushishi bilan to'lov o'zi tasdiqlanadi, sahifani yopsangiz ham bo'ladi.</li>
+      <li>5 daqiqada tasdiqlanmasa, o'tkazma chekining skrinshotini yuklang.</li></ol>`}
+    <input type="file" id="rcpt" accept="image/*" hidden>
+    <div class="actions">
+      ${PrimaryButton({ label: review ? 'Chekni qayta yuklash' : 'Chek yuklash', action: 'pay-receipt', iconName: 'upload' })}
+      ${review ? '' : SecondaryButton({ label: 'Bekor qilish', action: 'pay-cancel' })}
+    </div>`;
+}
+
+async function prepareImage(file) {
+  if (file.size <= 4.5e6 && /^image\/(jpeg|png|webp)$/.test(file.type)) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error())), 'image/jpeg', 0.85));
+  } catch { throw new Error("Rasmni o'qib bo'lmadi. JPG yoki PNG skrinshot yuklang."); }
+}
+
+export const cardPay = {
+  nav: '/profile', back: true,
+  async render(ctx) {
+    const r = await api('/card/payments/' + ctx.params.id);
+    ctx.data.p = r.payment;
+    return `${TopBar({ title: "Karta orqali to'lov" })}<div id="payBody">${payView(r.payment)}</div>`;
+  },
+  mount(root, ctx) {
+    const hash = location.hash;
+    const show = (p) => { ctx.data.p = p; root.querySelector('#payBody').innerHTML = payView(p); };
+    ctx.data.show = show;
+    let n = 0;
+    const timer = setInterval(async () => {
+      if (!root.isConnected || location.hash !== hash) return clearInterval(timer);
+      const p = ctx.data.p, left = root.querySelector('#payLeft');
+      if (left) left.textContent = mmss(p.expiresAt - Date.now());
+      if (p.status !== 'pending' && p.status !== 'review') return clearInterval(timer);
+      if (++n % 4 && p.expiresAt > Date.now()) return; // ask the server every 4 s
+      try {
+        const r = await api('/card/payments/' + p.id);
+        if (r.payment.status !== p.status) {
+          show(r.payment);
+          if (r.payment.status === 'paid') { haptic('ok'); animateBalance(r.balance); refreshMe(); }
+        }
+      } catch { /* offline: try again on the next tick */ }
+    }, 1000);
+  },
+  actions: {
+    'pay-copy': (_b, v) => copyText(v),
+    'pay-receipt': (btn, _a, ctx) => {
+      const inp = ctx.root.querySelector('#rcpt');
+      inp.value = '';
+      inp.onchange = () => {
+        const f = inp.files && inp.files[0];
+        if (!f) return;
+        run(btn, async () => {
+          const blob = await prepareImage(f);
+          const r = await upload(`/card/payments/${ctx.data.p.id}/receipt`, blob);
+          ctx.data.show(r.payment);
+          ToastNotification('Chek yuborildi');
+        }, { ok: false }).catch(() => {});
+      };
+      inp.click();
+    },
+    'pay-cancel': (btn, _a, ctx) => run(btn, async () => {
+      const r = await api(`/card/payments/${ctx.data.p.id}/cancel`, { method: 'POST' });
+      ctx.data.show(r.payment);
+    }, { ok: false }).catch(() => {}),
   },
 };
 

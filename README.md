@@ -16,7 +16,7 @@ cp .env.example .env      # qiymatlarni to'ldiring
 npm start
 ```
 Lokal test (Telegramsiz): `DEV_AUTH=1 npm start` va `http://localhost:3000` ni oching.
-Testlar: `npm test` (9 ta test: auth, xarid, takroriy so'rov, ijara, spin limiti, vazifa, VIP, referal, webhook).
+Testlar: `npm test` (18 ta test: auth, xarid, takroriy so'rov, ijara, spin limiti, vazifa, VIP, referal, webhook va karta avto to'lovi — noyob summa, bank xabari, takroriy xabar, chek, muddat).
 
 ## Botni ulash
 1. @BotFather → botingiz → **Bot Settings → Menu Button** → URL: `WEBAPP_URL`.
@@ -31,8 +31,29 @@ Testlar: `npm test` (9 ta test: auth, xarid, takroriy so'rov, ijara, spin limiti
 | `/orders` | Yetkazilishi kutilayotgan buyurtmalar |
 | `/done ORDER_ID` | Buyurtma yetkazildi (foydalanuvchiga xabar boradi) |
 | `/refund ORDER_ID` | Bekor qilish va pulni qaytarish |
+| `/sozlamalar` | Avto to'lov sozlamalari va userbot holati |
+| `/karta RAQAM [Ism]` | Do'kon kartasi |
+| `/qoshimcha 99` | Noyob qo'shimcha (0 = o'chiq) |
+| `/muddat 30` | To'lash uchun daqiqa |
+| `/bankbot CardXabarBot,...` | Bank xabari botlari ro'yxati |
+| `/kanal @kanal` | Savdo e'lonlari kanali (`-` = o'chiq) |
+| `/kutilmoqda` | Ochiq karta to'lovlari |
+| `/tolandi ID` · `/rad ID` | Karta to'lovini qo'lda tasdiqlash / rad etish |
+| `/userbot` · `/userbot holat` · `/userbot ochir` | Userbot'ni QR orqali ulash, holati, o'chirish |
+| `/2fa PAROL` | Userbot 2 bosqichli paroli |
+| *bank xabarini forward qilish* | Userbot o'rniga qo'lda yuborish, natija bir xil |
 
 Har bir yangi xarid va ijara adminlarga xabar qilinadi. Ijara muddati tugaganda status avtomatik `Tugagan` bo'ladi, foydalanuvchi va admin xabar oladi.
+
+## Karta orqali avto to'lov
+1. **Noyob summa.** Mijoz balans to'ldirmoqchi yoki karta bilan xarid/ijara qilmoqchi bo'lsa, summaga 1–99 so'm qo'shiladi (masalan 50 000 → 50 037). Bir vaqtda ochiq ikki to'lovning summasi hech qachon bir xil bo'lmaydi. Mijozga karta raqami, aynan shu summa va qolgan vaqt ko'rsatiladi (`#/pay/ID` sahifasi).
+2. **Bank xabari.** Kartaga ulangan CardXabar (@CardXabarBot) xabar yuboradi. Oddiy bot boshqa botning xabarini o'qiy olmaydi, shuning uchun alohida Telegram akkaunt (userbot, `src/userbot.js`, gramjs — Telethon'ning Node.js varianti) xabarlarni o'qiydi. U hech narsa yubormaydi. Userbot ishlamasa, admin bank xabarini botga **forward** qilsa ham bo'ladi.
+3. **Moslashtirish** (`src/cardpay.js`). Summa faqat `➕` qatoridan olinadi, `💵` qoldiq qatoridan emas. Karta oxirgi 4 raqami tekshiriladi. Shu summadagi, hali to'lanmagan va muddati o'tmagan to'lov topilsa: pul balansga tushadi; buyurtma bo'lsa, xarid yoki ijara darhol bajariladi (noyob qo'shimcha balansda qoladi). Mijozga xabar boradi, savdo kanaliga e'lon chiqadi. Har bir bank xabari xeshi bilan saqlanadi: bir xil xabar ikki marta kelsa ham pul bir marta yoziladi.
+4. **Avtomatik bo'lmasa.** Mos to'lov topilmasa, xabar adminga boradi (`/tolandi ID` bilan qo'lda tasdiqlanadi). Mijoz chek skrinshotini yuklasa, to'lov «tekshiruvda» holatiga o'tadi va adminlarga ✅ / ❌ tugmali rasm keladi.
+
+Holatlar: `pending` (kutilmoqda) → bank xabari → `paid` → xarid/ijara · `pending` → chek → `review` → ✅ → `paid` · `pending` → vaqt tugadi → `cancelled`. Muddat tugaganidan keyin kelgan, lekin muddat ichida yuborilgan bank xabari ham qabul qilinadi.
+
+**Userbot'ni ulash:** my.telegram.org → API development tools → `TG_API_ID`, `TG_API_HASH` ni env'ga qo'ying. Botga `/userbot` yozing, kelgan QR'ni CardXabar xabarlarini oladigan akkauntda skanerlang: Sozlamalar → Qurilmalar → Qurilmani ulash. 2 bosqichli parol bo'lsa `/2fa PAROL` (xabar darhol o'chiriladi). Sessiya bazaga saqlanadi, shuning uchun Railway'da Volume shart.
 
 ## Muhim qoidalar (kodda)
 - Balans faqat serverda o'zgaradi, har bir harakat `ledger` jadvaliga yoziladi.

@@ -88,6 +88,29 @@ CREATE TABLE IF NOT EXISTS idem (
   user_id INTEGER NOT NULL, key TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL,
   created_at INTEGER NOT NULL, PRIMARY KEY (user_id, key)
 );
+-- Card payments with a unique amount (auto-confirmed from bank SMS bot messages)
+CREATE TABLE IF NOT EXISTS card_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK (kind IN ('topup','purchase','rent')),
+  base_amount INTEGER NOT NULL,          -- price / requested top-up
+  amount INTEGER NOT NULL,               -- base + unique extra: exactly what the client must send
+  status TEXT NOT NULL CHECK (status IN ('pending','review','paid','cancelled')),
+  product_id INTEGER REFERENCES products(id), days INTEGER, input TEXT,
+  receipt_file_id TEXT, paid_via TEXT, bank_message_id INTEGER, order_id INTEGER, cancel_reason TEXT,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, paid_at INTEGER, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS card_open ON card_payments(status, amount);
+CREATE INDEX IF NOT EXISTS card_user ON card_payments(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS bank_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  hash TEXT NOT NULL UNIQUE,             -- same bank message is processed only once
+  source TEXT NOT NULL,                  -- userbot | forward
+  text TEXT NOT NULL, amount INTEGER, card4 TEXT, msg_date INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('matched','unmatched','ignored')),
+  payment_id INTEGER, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
   title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
