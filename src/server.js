@@ -51,11 +51,22 @@ cardpay.expirePayments();
 
 app.listen(config.port, async () => {
   console.log(`Rentify on :${config.port}${config.devAuth ? ' (DEV_AUTH on — never in production)' : ''}`);
+  if (!config.botToken) console.warn('⚠️  BOT_TOKEN yo\'q: bot, to\'lovlar va Telegram kirish ishlamaydi.');
+  if (!config.adminIds.length) console.warn('⚠️  ADMIN_IDS yo\'q: admin buyruqlari va to\'lov tasdiqlari hech kimga bormaydi.');
+  if (config.onRailway && !config.dbOnVolume) console.warn('⚠️  Volume ulanmagan: har deployda baza (balanslar) o\'chadi. Servisga Volume qo\'shing.');
+  if (config.onRailway && !config.webAppUrl) console.warn('⚠️  Domen yo\'q: Settings → Networking → Generate Domain bosing.');
+  if (config.botToken && !config.botUsername) {
+    try { config.botUsername = (await tg.call('getMe', {})).username || ''; console.log('Bot: @' + config.botUsername); }
+    catch (e) { console.warn('getMe failed:', e.message); }
+  }
   if (config.botToken && config.webAppUrl && config.webhookSecret) {
     try {
       await tg.call('setWebhook', { url: `${config.webAppUrl}/tg/webhook/${config.webhookSecret}`, secret_token: config.webhookSecret,
         allowed_updates: ['message', 'pre_checkout_query', 'callback_query'] });
       console.log('Webhook set');
+      // Menu button next to the chat input opens the Mini App (same as BotFather -> Menu Button)
+      await tg.call('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Rentify', web_app: { url: config.webAppUrl } } })
+        .catch((e) => console.warn('setChatMenuButton failed:', e.message));
     } catch (e) { console.warn('setWebhook failed:', e.message); }
   }
   userbot.start().catch((e) => console.error('userbot', e));

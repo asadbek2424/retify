@@ -19,7 +19,7 @@ Lokal test (Telegramsiz): `DEV_AUTH=1 npm start` va `http://localhost:3000` ni o
 Testlar: `npm test` (18 ta test: auth, xarid, takroriy so'rov, ijara, spin limiti, vazifa, VIP, referal, webhook va karta avto to'lovi — noyob summa, bank xabari, takroriy xabar, chek, muddat).
 
 ## Botni ulash
-1. @BotFather → botingiz → **Bot Settings → Menu Button** → URL: `WEBAPP_URL`.
+1. Menyu tugmasi server ishga tushganda avtomatik o'rnatiladi (qo'lda: @BotFather → **Bot Settings → Menu Button** → URL: `WEBAPP_URL`).
 2. (Referal havola uchun) @BotFather → `/newapp` → qisqa nom → `.env` dagi `WEBAPP_SHORT_NAME`.
 3. Server ishga tushganda webhook avtomatik o'rnatiladi (`BOT_TOKEN`, `WEBAPP_URL`, `WEBHOOK_SECRET` bo'lsa).
 4. Kanal vazifasi ishlashi uchun botni kanalga **admin** qiling va `src/seed.js` dagi `@rentify_uz` ni o'z kanalingizga almashtiring (birinchi ishga tushirishdan oldin).
@@ -62,9 +62,14 @@ Holatlar: `pending` (kutilmoqda) → bank xabari → `paid` → xarid/ijara · `
 - Narxlar, chegirmalar, spin ehtimollari: `src/api.js` boshida va `src/seed.js` da.
 
 ## Railway'ga deploy
-1. Repo'ni Railway'ga ulang, start buyrug'i: `npm start`.
-2. **Volume** qo'shing (masalan `/data`) va `DB_PATH=/data/rentify.db` qiling — aks holda har deployda baza o'chadi.
-3. `.env.example` dagi o'zgaruvchilarni Railway Variables'ga kiriting.
+1. Railway → **New Project → Deploy from GitHub repo** → shu repo. Start buyrug'i, health check va qayta ishga tushirish `railway.json` da tayyor.
+2. Servis → **Settings → Networking → Generate Domain**. Server bu domenni `RAILWAY_PUBLIC_DOMAIN` dan o'zi oladi.
+3. Servisga **Volume** qo'shing (mount path masalan `/data`). Baza o'zi `RAILWAY_VOLUME_MOUNT_PATH` ichiga yoziladi. Volume bo'lmasa har deployda baza o'chadi.
+4. **Variables** ga faqat ikkitasini kiriting: `BOT_TOKEN` va `ADMIN_IDS`. Userbot uchun `TG_API_ID`, `TG_API_HASH` ham qo'shing.
+
+Qolganini server o'zi aniqlaydi: production rejimi, `WEBAPP_URL`, `DB_PATH`, `WEBHOOK_SECRET` (BOT_TOKEN dan hisoblanadi), `BOT_USERNAME` (Telegram'dan so'raladi). Ishga tushganda webhook va botning menyu tugmasi ham avtomatik o'rnatiladi. Biror narsa yetishmasa, Railway **Deploy Logs** da ⚠️ bilan yoziladi.
+
+Barcha o'zgaruvchilar va izohlari: `.env.example`.
 
 ## Assetlar
 `public/assets/rentify/` — `logo, gifts, categories, badges, banners, spin-wheel, navigation, ui-elements`.
