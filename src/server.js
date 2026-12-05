@@ -31,8 +31,12 @@ app.post('/tg/webhook/:secret', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', index: 'index.html' }));
-app.get('/{*splat}', (req, res, next) => (req.path.startsWith('/api') ? next() : res.sendFile(path.join(__dirname, '..', 'public', 'index.html'))));
+// HTML/JS/CSS are revalidated on every open (ETag), so a new deploy shows up at once; images are cached for a day.
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  index: 'index.html',
+  setHeaders: (res, file) => res.set('Cache-Control', /\.(html|js|css)$/.test(file) ? 'no-cache' : 'public, max-age=86400'),
+}));
+app.get('/{*splat}', (req, res, next) => (req.path.startsWith('/api') ? next() : res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, '..', 'public', 'index.html'))));
 
 // JSON errors with a stable shape: { error: { code, message } }
 app.use((err, _req, res, _next) => {
