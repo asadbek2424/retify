@@ -31,12 +31,20 @@ app.post('/tg/webhook/:secret', async (req, res) => {
   res.json({ ok: true });
 });
 
+const PUBLIC = path.join(__dirname, '..', 'public');
+const indexHtml = require('fs').readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')
+  .replace('href="/css/app.css"', `href="/v/${config.build}/css/app.css"`)
+  .replace('src="/js/main.js"', `src="/v/${config.build}/js/main.js"`);
+const sendIndex = (_req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml);
+app.get(['/', '/index.html'], sendIndex);
+// Versioned code: /v/<build>/js/main.js imports ./pages.js -> /v/<build>/js/pages.js (a new URL every deploy)
+app.use('/v/:build', express.static(PUBLIC, { index: false, maxAge: '30d', immutable: true }));
 // HTML/JS/CSS are revalidated on every open (ETag), so a new deploy shows up at once; images are cached for a day.
 app.use(express.static(path.join(__dirname, '..', 'public'), {
   index: 'index.html',
   setHeaders: (res, file) => res.set('Cache-Control', /\.(html|js|css)$/.test(file) ? 'no-cache' : 'public, max-age=86400'),
 }));
-app.get('/{*splat}', (req, res, next) => (req.path.startsWith('/api') ? next() : res.set('Cache-Control', 'no-cache').sendFile(path.join(__dirname, '..', 'public', 'index.html'))));
+app.get('/{*splat}', (req, res, next) => (req.path.startsWith('/api') ? next() : sendIndex(req, res)));
 
 // JSON errors with a stable shape: { error: { code, message } }
 app.use((err, _req, res, _next) => {
@@ -78,7 +86,7 @@ async function onListen() {
         allowed_updates: ['message', 'pre_checkout_query', 'callback_query'] });
       console.log('Webhook set');
       // Menu button next to the chat input opens the Mini App (same as BotFather -> Menu Button)
-      await tg.call('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Rentify', web_app: { url: config.webAppUrl } } })
+      await tg.call('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Rentify', web_app: { url: `${config.webAppUrl}/?v=${config.build}` } } })
         .catch((e) => console.warn('setChatMenuButton failed:', e.message));
     } catch (e) { console.warn('setWebhook failed:', e.message); }
   }

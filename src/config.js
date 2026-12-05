@@ -37,6 +37,8 @@ const config = {
   supportUsername: (e.SUPPORT_USERNAME || '').replace(/^@/, ''), // admin for manual card top-ups
   webAppShortName: e.WEBAPP_SHORT_NAME || '',      // t.me/<bot>/<short_name>?startapp=ref_123
   webAppUrl: (e.WEBAPP_URL || (e.RAILWAY_PUBLIC_DOMAIN ? 'https://' + e.RAILWAY_PUBLIC_DOMAIN : '')).replace(/\/+$/, ''),
+  // Changes with every deploy: the Mini App is opened at a new URL and loads code from /v/<build>/, so no client keeps old files.
+  build: (e.RAILWAY_GIT_COMMIT_SHA || e.RAILWAY_DEPLOYMENT_ID || String(Date.now())).slice(0, 12),
   webhookSecret: e.WEBHOOK_SECRET || derivedSecret(e.BOT_TOKEN || ''),
   adminIds: list(e.ADMIN_IDS).map(Number),
   // Railway: add a PostgreSQL service and reference its DATABASE_URL in this service's Variables

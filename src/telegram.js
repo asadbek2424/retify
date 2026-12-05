@@ -32,7 +32,7 @@ const isAdmin = (id) => config.adminIds.includes(Number(id));
 
 function webAppButton(text, startParam) {
   if (!config.webAppUrl) return undefined;
-  const url = config.webAppUrl + (startParam ? `?tgWebAppStartParam=${encodeURIComponent(startParam)}` : '');
+  const url = `${config.webAppUrl}/?v=${config.build}` + (startParam ? `&tgWebAppStartParam=${encodeURIComponent(startParam)}` : '');
   return { inline_keyboard: [[{ text, web_app: { url } }]] };
 }
 
