@@ -7,8 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const PORT = 3999, B = `http://localhost:${PORT}`, TOKEN = '123456:TEST_TOKEN';
-const db = path.join(os.tmpdir(), `rentify-test-${Date.now()}.db`);
-let srv;
+const { freshDb } = require('./pgtest');
+let srv, pg;
 
 const H = (uid, extra = {}) => ({ 'x-dev-user': String(uid), 'content-type': 'application/json', ...extra });
 const call = async (p, { uid = 1, method = 'GET', body, key } = {}) => {
@@ -28,15 +28,16 @@ function signInitData(user, token, authDate = Math.floor(Date.now() / 1000)) {
 }
 
 before(async () => {
+  pg = await freshDb('rentify_api');
   srv = spawn(process.execPath, ['--no-warnings', 'src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), DB_PATH: db, DEV_AUTH: '1', NODE_ENV: 'test', BOT_TOKEN: TOKEN, WEBHOOK_SECRET: 's3cret', ADMIN_IDS: '1', WEBAPP_URL: '' },
+    env: { ...process.env, PORT: String(PORT), DATABASE_URL: pg.url, DEV_AUTH: '1', NODE_ENV: 'test', BOT_TOKEN: TOKEN, WEBHOOK_SECRET: 's3cret', ADMIN_IDS: '1', WEBAPP_URL: '' },
     stdio: 'ignore',
   });
-  for (let i = 0; i < 50; i++) { try { await fetch(B + '/healthz'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 100; i++) { try { await fetch(B + '/healthz'); return; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   throw new Error('server did not start');
 });
-after(() => srv && srv.kill());
+after(async () => { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } await pg.drop(); });
 
 test('initData: valid signature accepted, forged rejected', async () => {
   const good = signInitData({ id: 777, first_name: 'Ali' }, TOKEN);

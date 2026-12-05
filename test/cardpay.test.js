@@ -8,11 +8,10 @@ const os = require('node:os');
 const path = require('node:path');
 
 const PORT = 3997, TG_PORT = 3996, B = `http://localhost:${PORT}`;
-const dbFile = path.join(os.tmpdir(), `rentify-card-${Date.now()}.db`);
-process.env.DB_PATH = path.join(os.tmpdir(), `rentify-card-unit-${Date.now()}.db`); // for the parser require below
+const { freshDb } = require('./pgtest');
 const { parseBankMessage } = require('../src/cardpay');
 
-let srv, tgSrv, msgId = 100;
+let srv, tgSrv, pg, msgId = 100;
 const sent = []; // { method, body }
 
 const H = (uid, extra = {}) => ({ 'x-dev-user': String(uid), 'content-type': 'application/json', ...extra });
@@ -33,6 +32,7 @@ const pay = async (uid, body, key) => call('/card/payments', { uid, method: 'POS
 const sentTo = (chat, re) => sent.filter((s) => String(s.body.chat_id) === String(chat) && re.test(s.body.text || s.body.caption || ''));
 
 before(async () => {
+  pg = await freshDb('rentify_card');
   tgSrv = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
@@ -51,15 +51,15 @@ before(async () => {
   }).listen(TG_PORT);
   srv = spawn(process.execPath, ['--no-warnings', 'src/server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: String(PORT), DB_PATH: dbFile, DEV_AUTH: '1', NODE_ENV: 'test', BOT_TOKEN: '1:T', WEBHOOK_SECRET: 's3cret',
+    env: { ...process.env, PORT: String(PORT), DATABASE_URL: pg.url, DEV_AUTH: '1', NODE_ENV: 'test', BOT_TOKEN: '1:T', WEBHOOK_SECRET: 's3cret',
       ADMIN_IDS: '1', WEBAPP_URL: '', TG_API_BASE: `http://localhost:${TG_PORT}`, CARD_NUMBER: '', SALES_CHANNEL: '@savdo', TG_API_ID: '', TG_API_HASH: '' },
     stdio: 'ignore',
   });
-  for (let i = 0; i < 50; i++) { try { await fetch(B + '/healthz'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+  for (let i = 0; i < 100; i++) { try { await fetch(B + '/healthz'); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   await call('/me', { uid: 1 });
   await adminSay('/karta 8600 1234 5678 4625 Ali Valiyev');
 });
-after(() => { srv && srv.kill(); tgSrv && tgSrv.close(); });
+after(async () => { tgSrv && tgSrv.close(); if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } await pg.drop(); });
 
 test('parser: takes the ➕ amount, never the balance line', () => {
   assert.deepEqual(parseBankMessage('🟢 Popolnenie scheta\n➕ 50 037.00 UZS\n💳 ***4625\n🕓 05.12.26 14:34\n💵 381 810.84 UZS'), { incoming: true, amount: 50037, card4: '4625' });
@@ -145,14 +145,10 @@ test('receipt -> review -> admin ✅ pays; only admins can press', async () => {
 });
 
 test('time is up -> cancelled; bank message sent in time still matches, a later one does not', async () => {
-  const { DatabaseSync } = require('node:sqlite');
   const p = (await pay(37, { kind: 'topup', amount: 60000 })).body.payment;
   const q = (await pay(38, { kind: 'topup', amount: 60000 })).body.payment;
-  const raw = new DatabaseSync(dbFile);
-  raw.exec('PRAGMA busy_timeout=3000');
   const past = Date.now() - 10 * 60e3; // well outside the 2-minute grace
-  raw.prepare('UPDATE card_payments SET created_at=?, expires_at=? WHERE id IN (?,?)').run(past - 10 * 60e3, past, p.id, q.id);
-  raw.close();
+  await pg.query('UPDATE card_payments SET created_at=$1, expires_at=$2 WHERE id IN ($3,$4)', [past - 10 * 60e3, past, p.id, q.id]);
   const st = (await call(`/card/payments/${p.id}`, { uid: 37 })).body.payment;
   assert.equal(st.status, 'cancelled');
   assert.equal(st.cancelReason, 'timeout');

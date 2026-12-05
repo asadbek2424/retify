@@ -1,14 +1,14 @@
 const path = require('path');
 const express = require('express');
 const config = require('./config');
-require('./db');
+const db = require('./db');
 const { seed } = require('./seed');
 const { router, expireRentals } = require('./api');
 const tg = require('./telegram');
 const cardpay = require('./cardpay');
 const userbot = require('./userbot');
+const services = require('./services/core');
 
-seed();
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -32,7 +32,7 @@ app.post('/tg/webhook/:secret', async (req, res) => {
 });
 
 app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h', index: 'index.html' }));
-app.get('*', (req, res, next) => (req.path.startsWith('/api') ? next() : res.sendFile(path.join(__dirname, '..', 'public', 'index.html'))));
+app.get('/{*splat}', (req, res, next) => (req.path.startsWith('/api') ? next() : res.sendFile(path.join(__dirname, '..', 'public', 'index.html'))));
 
 // JSON errors with a stable shape: { error: { code, message } }
 app.use((err, _req, res, _next) => {
@@ -42,18 +42,24 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: { code: err.code || 'SERVER_ERROR', message: status >= 500 && !err.code ? "Serverda xatolik. Qayta urinib ko'ring." : err.message, ...(err.need ? { need: err.need } : {}) } });
 });
 
-setInterval(() => {
-  try { expireRentals(); } catch (e) { console.error(e); }
-  try { cardpay.expirePayments(); } catch (e) { console.error(e); }
-}, 60e3).unref();
-expireRentals();
-cardpay.expirePayments();
+const every = (ms, name, fn) => setInterval(() => fn().catch((e) => console.error(name, e)), ms).unref();
 
-app.listen(config.port, async () => {
+async function main() {
+  if (config.onRailway && !config.hasDatabaseUrl) console.warn("⚠️  DATABASE_URL yo'q: Railway'da + New → Database → PostgreSQL qo'shing va servisga DATABASE_URL = ${{Postgres.DATABASE_URL}} bering.");
+  await db.init();
+  await seed();
+  await expireRentals();
+  await cardpay.expirePayments();
+  every(60e3, 'expire rentals', expireRentals);
+  every(60e3, 'expire card payments', cardpay.expirePayments);
+  every(services.POLL_MS, 'service orders', services.poll); // SMM status, SMS codes, TON confirmations
+  app.listen(config.port, onListen);
+}
+
+async function onListen() {
   console.log(`Rentify on :${config.port}${config.devAuth ? ' (DEV_AUTH on — never in production)' : ''}`);
   if (!config.botToken) console.warn('⚠️  BOT_TOKEN yo\'q: bot, to\'lovlar va Telegram kirish ishlamaydi.');
   if (!config.adminIds.length) console.warn('⚠️  ADMIN_IDS yo\'q: admin buyruqlari va to\'lov tasdiqlari hech kimga bormaydi.');
-  if (config.onRailway && !config.dbOnVolume) console.warn('⚠️  Volume ulanmagan: har deployda baza (balanslar) o\'chadi. Servisga Volume qo\'shing.');
   if (config.onRailway && !config.webAppUrl) console.warn('⚠️  Domen yo\'q: Settings → Networking → Generate Domain bosing.');
   if (config.botToken && !config.botUsername) {
     try { config.botUsername = (await tg.call('getMe', {})).username || ''; console.log('Bot: @' + config.botUsername); }
@@ -70,4 +76,7 @@ app.listen(config.port, async () => {
     } catch (e) { console.warn('setWebhook failed:', e.message); }
   }
   userbot.start().catch((e) => console.error('userbot', e));
-});
+  console.log('Xizmatlar:', JSON.stringify(await services.availability()));
+}
+
+main().catch((e) => { console.error('Start failed:', e); process.exit(1); });

@@ -20,10 +20,10 @@ const configured = () => !!(config.userbotApiId && config.userbotApiHash);
 const newClient = (session) => new TelegramClient(new StringSession(session), config.userbotApiId, config.userbotApiHash,
   { connectionRetries: 5, autoReconnect: true, baseLogger: new Logger(LogLevel.ERROR) });
 
-function status() {
+async function status() {
   if (!configured()) return { state: 'off', text: "o'chiq (TG_API_ID va TG_API_HASH env yo'q)" };
   const t = {
-    off: S.get('userbot_session') ? "ulanmagan" : "ulanmagan, /userbot bilan QR orqali ulang",
+    off: (await S.get('userbot_session')) ? "ulanmagan" : "ulanmagan, /userbot bilan QR orqali ulang",
     connecting: 'ulanmoqda…', on: `ishlayapti${me ? ' · @' + (me.username || me.id) : ''} · ${[...botIds.values()].map((b) => '@' + b).join(', ') || "bank boti topilmadi"}`,
     unauthorized: 'sessiya bekor qilingan, /userbot bilan qayta ulang', error: 'xato: ' + lastError,
   }[state] || state;
@@ -42,7 +42,7 @@ async function processMessage(msg) {
 async function refreshBankBots() {
   if (!client || state !== 'on') return;
   const map = new Map();
-  for (const name of S.list('bank_bots')) {
+  for (const name of await S.list('bank_bots')) {
     try { const ent = await client.getEntity(name); map.set(String(ent.id), name); }
     catch (e) { console.warn('bank bot not found', name, e.message); }
   }
@@ -61,7 +61,7 @@ async function catchUp() {
 }
 
 async function start() {
-  const session = S.get('userbot_session');
+  const session = await S.get('userbot_session');
   if (!configured() || !session || client) return;
   state = 'connecting';
   try {
@@ -75,7 +75,7 @@ async function start() {
     }
     me = await client.getMe();
     state = 'on';
-    if (!S.num('userbot_since')) S.set('userbot_since', Date.now()); // never process history from before the first start
+    if (!(await S.num('userbot_since'))) await S.set('userbot_since', Date.now()); // never process history from before the first start
     await refreshBankBots();
     client.addEventHandler((ev) => processMessage(ev.message), new NewMessage({ incoming: true }));
     await catchUp();
@@ -99,7 +99,7 @@ async function stopClient() {
 async function logout() {
   if (client && state === 'on') await client.invoke(new Api.auth.LogOut()).catch(() => {});
   await stopClient();
-  S.set('userbot_session', '');
+  await S.set('userbot_session', '');
   state = 'off';
 }
 
@@ -140,13 +140,13 @@ async function qrLogin(chatId) {
       onError: async (err) => { lastError = err.message; return true; },
     });
     const user = await Promise.race([login, new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('QR vaqti tugadi. /userbot ni qayta yuboring.')), QR_LOGIN_MS); })]);
-    S.set('userbot_session', c.session.save());
-    S.set('userbot_since', Date.now());
+    await S.set('userbot_session', c.session.save());
+    await S.set('userbot_since', Date.now());
     if (qrMsgId) tg.call('deleteMessage', { chat_id: chatId, message_id: qrMsgId }).catch(() => {});
     await c.disconnect().catch(() => {});
     state = 'off';
     await start();
-    await tg.send(chatId, `✅ Userbot ulandi: ${tg.escHtml(user && user.username ? '@' + user.username : String(user && user.id))}.\nU faqat bank botlari xabarlarini o'qiydi va hech narsa yubormaydi.\nHolat: ${tg.escHtml(status().text)}`);
+    await tg.send(chatId, `✅ Userbot ulandi: ${tg.escHtml(user && user.username ? '@' + user.username : String(user && user.id))}.\nU faqat bank botlari xabarlarini o'qiydi va hech narsa yubormaydi.\nHolat: ${tg.escHtml((await status()).text)}`);
   } catch (e) {
     state = 'error'; lastError = e.message;
     await c.disconnect().catch(() => {});

@@ -21,7 +21,7 @@ const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 // On Railway these come for free, so only BOT_TOKEN and ADMIN_IDS have to be entered by hand:
 //   RAILWAY_PUBLIC_DOMAIN     -> WEBAPP_URL      (Settings -> Networking -> Generate Domain)
-//   RAILWAY_VOLUME_MOUNT_PATH -> DB_PATH         (attach a Volume to the service)
+//   DATABASE_URL              <- PostgreSQL service (Variables -> Add Reference)
 //   RAILWAY_ENVIRONMENT_NAME  -> production mode
 //   BOT_TOKEN                 -> WEBHOOK_SECRET  (derived) and BOT_USERNAME (asked from Telegram at start)
 const onRailway = !!(e.RAILWAY_ENVIRONMENT_NAME || e.RAILWAY_ENVIRONMENT || e.RAILWAY_PROJECT_ID);
@@ -39,8 +39,9 @@ const config = {
   webAppUrl: (e.WEBAPP_URL || (e.RAILWAY_PUBLIC_DOMAIN ? 'https://' + e.RAILWAY_PUBLIC_DOMAIN : '')).replace(/\/+$/, ''),
   webhookSecret: e.WEBHOOK_SECRET || derivedSecret(e.BOT_TOKEN || ''),
   adminIds: list(e.ADMIN_IDS).map(Number),
-  dbPath: e.DB_PATH || (e.RAILWAY_VOLUME_MOUNT_PATH ? path.join(e.RAILWAY_VOLUME_MOUNT_PATH, 'rentify.db') : path.join(__dirname, '..', 'data', 'rentify.db')),
-  dbOnVolume: !!(e.DB_PATH || e.RAILWAY_VOLUME_MOUNT_PATH),
+  // Railway: add a PostgreSQL service and reference its DATABASE_URL in this service's Variables
+  databaseUrl: e.DATABASE_URL || 'postgres://rentify:rentify@localhost:5432/rentify_dev',
+  hasDatabaseUrl: !!e.DATABASE_URL,
   starRateUzs: Number(e.STAR_RATE_UZS || 200),     // 1 Telegram Star = N so'm credited
   referralPercent: Number(e.REFERRAL_PERCENT || 5),
   initDataMaxAgeSec: Number(e.INITDATA_MAX_AGE || 86400),
