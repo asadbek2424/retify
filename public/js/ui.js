@@ -45,7 +45,7 @@ export const VipBadge = (vip) => vip
   : `<span class="vip-badge off"><img src="${A}badges/vip-crown.png" alt="">VIP olish</span>`;
 
 const STATUS = {
-  pending: ['tag-wait', 'Yetkazilmoqda'], completed: ['tag-ok', 'Yetkazildi'], active: ['tag-ok', 'Faol'],
+  pending: ['tag-wait', 'Yetkazilmoqda'], processing: ['tag-wait', 'Bajarilmoqda'], partial: ['tag-sale', 'Qisman'], refunded: ['tag-off', 'Qaytarildi'], failed: ['tag-err', 'Xato'], completed: ['tag-ok', 'Yetkazildi'], active: ['tag-ok', 'Faol'],
   expired: ['tag-off', 'Tugagan'], cancelled: ['tag-err', 'Bekor qilingan'], new: ['tag-new', 'Yangi'],
   popular: ['tag-popular', 'Mashhur'], sale: ['tag-sale', 'Chegirma'], vip: ['tag-vip', 'VIP'], out: ['tag-off', 'Tugagan'],
 };
@@ -72,7 +72,7 @@ export function GiftCard(p, { mode = 'buy', i = 0 } = {}) {
   const tags = [p.isNew && StatusTag('new'), p.isSale && StatusTag('sale', p.oldPrice ? `−${Math.round((1 - p.price / p.oldPrice) * 100)}%` : 'Chegirma'), p.isPopular && !p.isNew && StatusTag('popular')].filter(Boolean).join('');
   const out = mode === 'rent' ? p.rentAvailable <= 0 : p.inStock <= 0;
   const price = mode === 'rent' ? `${fmt(p.rentDay)} so'm/kun` : som(p.vipPrice || p.price);
-  const sub = mode === 'rent' ? (p.rentAvailable > 0 ? `${p.rentAvailable} ta bo'sh` : 'Hozir band') : (p.inStock > 0 ? (p.type === 'game' ? 'Mavjud' : `${p.inStock} ta qoldi`) : 'Tugagan');
+  const sub = mode === 'rent' ? (p.rentAvailable > 0 ? `${p.rentAvailable} ta bo'sh` : 'Hozir band') : (p.inStock > 0 ? (p.type !== 'gift' ? 'Mavjud' : `${p.inStock} ta qoldi`) : 'Tugagan');
   return `<button class="surface gift-card pressable hoverable${out ? ' out' : ''}" data-action="go:/product/${p.id}${mode === 'rent' ? '?rent=1' : ''}">
     <span class="tags">${tags}</span>
     <span class="art"><img class="float" style="animation-delay:-${(i * 0.7) % 4}s" src="${esc(p.image)}" alt="" loading="lazy"></span>

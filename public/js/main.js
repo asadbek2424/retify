@@ -2,6 +2,7 @@
 import { api, tg, hasTelegramAuth, enableDevUser } from './api.js';
 import { A, esc, BottomNavigation, LoadingIndicator, ErrorState, ToastNotification, closeSheet, sheetOpen, haptic, animateBalance } from './ui.js';
 import * as P from './pages.js';
+import * as SV from './services.js';
 
 export const store = { me: null, config: null };
 const app = document.getElementById('app');
@@ -36,7 +37,8 @@ const ROUTES = [
   ['/', P.home], ['/catalog', P.catalog], ['/product/:id', P.product], ['/rent', P.rent], ['/spin', P.spin],
   ['/premium', P.premium], ['/tasks', P.tasks], ['/bonuses', P.bonuses], ['/friends', P.friends], ['/history', P.history],
   ['/profile', P.profile], ['/wallet', P.wallet], ['/collection', P.collection], ['/settings', P.settings], ['/notifications', P.notifications],
-  ['/pay/:id', P.cardPay],
+  ['/pay/:id', P.cardPay], ['/services', SV.servicesPage], ['/stars', SV.starsPage], ['/tgpremium', SV.tgPremiumPage],
+  ['/smm/:section', SV.smmPage], ['/numbers', SV.numbersPage], ['/sorder/:id', SV.serviceOrderPage],
 ];
 function match(path) {
   for (const [pat, page] of ROUTES) {

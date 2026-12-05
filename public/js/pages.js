@@ -6,23 +6,25 @@ import {
   ProgressBar, LoadingIndicator, EmptyState, ErrorState, TopBar, ToastNotification, openSheet, closeSheet, run, animateBalance,
 } from './ui.js';
 import { store, refreshMe, go, rerender } from './main.js';
+import { serviceTiles, ServiceTile, svcIcon } from './services.js';
 
-const CAT_LABEL = { love: 'Sevgi', luxury: 'Hashamat', classic: 'Klassik', pubg: 'PUBG Mobile', freefire: 'Free Fire' };
-const LEDGER_LABEL = { topup: "Hisob to'ldirish", purchase: 'Xarid', rent: 'Ijara', vip: 'VIP', spin: 'Kundalik spin', task: 'Vazifa', referral: 'Referal bonus', refund: 'Qaytarildi', admin: 'Tuzatish' };
-const LEDGER_ICON = { topup: 'ui-elements/profile-wallet.png', purchase: 'categories/gifts.png', rent: 'ui-elements/rent-calendar.png', vip: 'categories/premium.png', spin: 'spin-wheel/prize-coins.png', task: 'categories/tasks.png', referral: 'categories/friends.png', refund: 'ui-elements/profile-history.png', admin: 'ui-elements/profile-wallet.png' };
+const CAT_LABEL = { love: 'Sevgi', luxury: 'Hashamat', classic: 'Klassik', pubg: 'PUBG Mobile', freefire: 'Free Fire', notion: 'Notion', gemini: 'Gemini', capcut: 'CapCut' };
+const TYPE_TITLE = { gift: "Sovg'alar", game: "O'yinlar", sub: 'Obunalar' };
+const LEDGER_LABEL = { service: 'Xizmat', topup: "Hisob to'ldirish", purchase: 'Xarid', rent: 'Ijara', vip: 'VIP', spin: 'Kundalik spin', task: 'Vazifa', referral: 'Referal bonus', refund: 'Qaytarildi', admin: 'Tuzatish' };
+const LEDGER_ICON = { service: 'services/star.svg', topup: 'ui-elements/profile-wallet.png', purchase: 'categories/gifts.png', rent: 'ui-elements/rent-calendar.png', vip: 'categories/premium.png', spin: 'spin-wheel/prize-coins.png', task: 'categories/tasks.png', referral: 'categories/friends.png', refund: 'ui-elements/profile-history.png', admin: 'ui-elements/profile-wallet.png' };
 
-function setBalance(b) { if (store.me) store.me.user.balance = b; animateBalance(b); }
+export function setBalance(b) { if (store.me) store.me.user.balance = b; animateBalance(b); }
 const openLink = (url) => {
   if (!url) return;
   if (tg && /^https:\/\/t\.me\//.test(url) && tg.openTelegramLink) tg.openTelegramLink(url);
   else if (tg && tg.openLink) tg.openLink(url);
   else window.open(url, '_blank', 'noopener');
 };
-async function copyText(text) {
+export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); ToastNotification('Nusxalandi'); }
   catch { ToastNotification("Nusxalab bo'lmadi. Matnni bosib turib nusxalang.", 'err'); }
 }
-function insufficient(need, what, cardOrder) {
+export function insufficient(need, what, cardOrder) {
   const card = cardOrder && cardEnabled();
   const b = openSheet('Balans yetarli emas', `
     <p class="muted" style="margin:0 0 6px">«${esc(what)}» uchun yana <b style="color:#fff">${som(need)}</b> kerak.</p>
@@ -35,9 +37,9 @@ function insufficient(need, what, cardOrder) {
 }
 
 /* ---------- card payment (unique amount, confirmed automatically from the bank message) ---------- */
-const cardEnabled = () => !!(store.config && store.config.payments && store.config.payments.card);
-const cardButton = (id) => (cardEnabled() ? `<div style="height:10px"></div>${SecondaryButton({ label: "Karta orqali to'lash", attrs: `id="${id}"`, iconName: 'card' })}` : '');
-function startCardPayment(btn, body) {
+export const cardEnabled = () => !!(store.config && store.config.payments && store.config.payments.card);
+export const cardButton = (id) => (cardEnabled() ? `<div style="height:10px"></div>${SecondaryButton({ label: "Karta orqali to'lash", attrs: `id="${id}"`, iconName: 'card' })}` : '');
+export function startCardPayment(btn, body) {
   return run(btn, async () => {
     const r = await api('/card/payments', { method: 'POST', body, idem: newKey() });
     go('/pay/' + r.payment.id);
@@ -48,37 +50,44 @@ function startCardPayment(btn, body) {
 export const home = {
   nav: '/', back: false,
   async render() {
-    const [me, h] = [store.me, await api('/home')];
+    const [me, h, sv] = [store.me, ...(await Promise.all([api('/home'), api('/services').catch(() => ({}))]))];
     const u = me.user, unread = me.unread > 0;
+    const tiles = serviceTiles(sv);
     return `
-    <header class="topbar">
-      <button class="logo-btn" data-action="home-top" aria-label="Rentify bosh sahifa"><img class="li" src="${A}logo/rentify-r.png" alt=""><span class="lw">Rentify</span></button>
+    <header class="home-head">
+      <button class="logo-btn" data-action="home-top" aria-label="Rentify bosh sahifa"><img class="li" src="${A}logo/rentify-r.png" alt="">
+        <span class="ht"><b>Rentify</b><small>Telegram sovg'alar ijara va savdo platformasi</small></span></button>
       <button class="side bell" data-action="go:/notifications" aria-label="Bildirishnomalar"><img src="${A}ui-elements/bell.png" alt="">${unread ? '<span class="dot"></span>' : ''}</button>
     </header>
-    <div class="surface soft user-row">
+    <div class="surface soft welcome">
       <button data-action="go:/profile" aria-label="Profil">${UserAvatar(u)}</button>
-      <button class="who" data-action="go:/profile" style="text-align:left"><small>Mening akkauntim</small><b>${esc(u.firstName || u.username || 'Foydalanuvchi')}</b></button>
-      <button data-action="go:/premium" class="pressable">${VipBadge(u.vip)}</button>
+      <button class="who" data-action="go:/profile"><small>Xush kelibsiz,</small><b>${esc(u.firstName || u.username || 'Foydalanuvchi')}</b></button>
+      <button data-action="go:/premium" class="pressable">${u.vip ? `<span class="vip-badge gold"><img src="${A}badges/vip-crown.png" alt="">VIP Gold</span>` : VipBadge(false)}</button>
     </div>
-    ${BalanceCard(u.balance)}
-    ${PromoBanner({ title: 'Kundalik Spin', subtitle: me.spin.left > 0 ? 'Har kuni sovrin yuting!' : 'Bugungi spin ishlatildi. Ertaga qayting!', image: A + 'banners/spin-banner-wheel.png', action: 'go:/spin',
-      extra: me.spin.left > 0 ? StatusTag('new', me.spin.left + ' ta bepul') : '' })}
-    <div class="cats">
-      ${CategoryCard({ label: "Sovg'alar", image: A + 'categories/gifts.png', action: 'go:/catalog?type=gift' })}
-      ${CategoryCard({ label: 'Premium', image: A + 'categories/premium.png', action: 'go:/premium' })}
-      ${CategoryCard({ label: "O'yinlar", image: A + 'categories/games.png', action: 'go:/catalog?type=game' })}
-      ${CategoryCard({ label: 'Vazifalar', image: A + 'categories/tasks.png', action: 'go:/tasks' })}
-      ${CategoryCard({ label: 'Bonuslar', image: A + 'categories/bonuses.png', action: 'go:/bonuses' })}
-      ${CategoryCard({ label: "Do'stlar", image: A + 'categories/friends.png', action: 'go:/friends' })}
+    <div class="surface balance2">
+      <div class="l"><small>Hisobingizdagi balans</small><div class="amt mono" data-balance>${som(u.balance)}</div></div>
+      <button class="btn btn-primary btn-sm" data-action="go:/wallet">${icon('plus')}<span>Hisobni to'ldirish</span></button>
+      <span class="glow-line"></span>
     </div>
+    <button class="surface spin-banner pressable" data-action="go:/spin">
+      <span class="t"><b>Kundalik Spin</b>
+        <span class="gold-chip">${me.spin.left > 0 ? (me.spin.left > 1 ? `Bugun ${me.spin.left} ta bepul` : 'Kuniga 1 marta bepul') : 'Ertaga yana bepul'}</span>
+        <span class="btn btn-primary btn-xs">${me.spin.left > 0 ? 'Hozir aylantirish' : "Natijani ko'rish"}</span></span>
+      <img class="float" src="${A}banners/spin-banner-wheel.png" alt="">
+    </button>
+    <div class="h2">Xizmatlar <a href="#/services" data-action="go:/services">Barchasini ko'rish</a></div>
+    <div class="svc-grid">${tiles.slice(0, 9).map(ServiceTile).join('')}</div>
+    <button class="surface offer pressable" data-action="go:/catalog?type=gift&tag=sale">
+      <span class="t"><b>Maxsus takliflar</b><span>Chegirmalar, aksiyalar va yangi sovg'alar</span></span>
+      <img class="float" src="${A}services/megaphone.svg" alt="">
+    </button>
     ${h.banners.length ? `<div class="banners">${h.banners.map((b) => PromoBanner({ title: b.title, subtitle: b.subtitle, image: b.image, action: 'target:' + b.target })).join('')}</div>` : ''}
     <div class="h2">Mashhur sovg'alar <a href="#/catalog?type=gift&tag=popular" data-action="go:/catalog?type=gift&tag=popular">Barchasi</a></div>
-    <div class="hscroll">${h.featured.map((p, i) => GiftCard(p, { i })).join('')}</div>
-    <div class="h2">Ijara</div>
-    ${PromoBanner({ title: "Sovg'ani ijaraga oling", subtitle: "1 kundan 30 kungacha, sotib olishdan ancha arzon", image: A + 'gifts/gift-box-purple.png', action: 'go:/rent' })}`;
+    <div class="hscroll">${h.featured.map((p, i) => GiftCard(p, { i })).join('')}</div>`;
   },
   actions: {
     'home-top': () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+    'svc-soon': () => ToastNotification('Bu xizmat tez orada ishga tushadi', 'info'),
   },
 };
 
@@ -104,14 +113,14 @@ async function loadCatalog(root) {
 export const catalog = {
   nav: '/catalog', back: false,
   render(ctx) {
-    const type = ctx.query.type === 'game' ? 'game' : 'gift';
+    const type = TYPE_TITLE[ctx.query.type] ? ctx.query.type : 'gift';
     if (type !== catState.type) Object.assign(catState, { type, tag: '', category: '', q: '' });
     if (ctx.query.tag !== undefined) catState.tag = ctx.query.tag;
     const tags = [['', 'Barchasi'], ['new', 'Yangi'], ['popular', 'Mashhur'], ['sale', 'Chegirma']];
     return `
-    ${TopBar({ title: type === 'game' ? "O'yinlar" : "Sovg'alar", back: ctx.fromHome, right: `<button class="side" data-action="cat-search" aria-label="Qidiruv">${icon('search')}</button>` })}
-    <div class="tabs" role="tablist"><button class="${type === 'gift' ? 'on' : ''}" data-action="cat-type:gift">Sovg'alar</button><button class="${type === 'game' ? 'on' : ''}" data-action="cat-type:game">O'yinlar</button></div>
-    <label class="search" id="searchBar" style="${catState.searchOpen || catState.q ? '' : 'display:none'}">${icon('search')}<input id="q" type="search" placeholder="${type === 'game' ? "O'yin" : "Sovg'a"} nomini qidiring" value="${esc(catState.q)}" autocomplete="off" enterkeyhint="search"></label>
+    ${TopBar({ title: TYPE_TITLE[type], back: ctx.fromHome, right: `<button class="side" data-action="cat-search" aria-label="Qidiruv">${icon('search')}</button>` })}
+    <div class="tabs" role="tablist">${Object.entries(TYPE_TITLE).map(([k, l]) => `<button class="${type === k ? 'on' : ''}" data-action="cat-type:${k}">${l}</button>`).join('')}</div>
+    <label class="search" id="searchBar" style="${catState.searchOpen || catState.q ? '' : 'display:none'}">${icon('search')}<input id="q" type="search" placeholder="${type === 'game' ? "O'yin" : type === 'sub' ? 'Obuna' : "Sovg'a"} nomini qidiring" value="${esc(catState.q)}" autocomplete="off" enterkeyhint="search"></label>
     ${type === 'gift' ? `<div class="chips">${tags.map(([k, l]) => `<button class="chip ${catState.tag === k ? 'on' : ''}" data-action="cat-tag:${k}">${l}</button>`).join('')}</div>` : ''}
     <div class="toolbar">
       <select class="select" id="catSel" aria-label="Kategoriya"><option value="">Barcha kategoriyalar</option></select>
@@ -144,16 +153,16 @@ export const product = {
     const tags = [p.isNew && StatusTag('new'), p.isPopular && StatusTag('popular'), p.isSale && StatusTag('sale'), p.vipPrice && StatusTag('vip', 'VIP narx')].filter(Boolean).join(' ');
     const price = p.vipPrice || p.price;
     return `
-    ${TopBar({ title: p.type === 'game' ? "O'yin" : "Sovg'a" })}
+    ${TopBar({ title: p.type === 'game' ? "O'yin" : p.type === 'sub' ? 'Obuna' : "Sovg'a" })}
     <div class="hero-art" style="margin:4px 0 8px"><img class="float" src="${esc(p.image)}" alt="${esc(p.name)}" style="width:58%"></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:8px">${tags}</div>
     <h2 class="hero-title">${esc(p.name)}</h2>
     <p class="desc center">${esc(p.description)}</p>
     <div class="center"><span class="price-big mono">${som(price)}${p.oldPrice || p.vipPrice ? `<s>${som(p.oldPrice || p.price)}</s>` : ''}</span></div>
     <div class="surface soft box" style="margin-top:16px">
-      <div class="kv"><span>Sotuvda</span><b>${p.inStock > 0 ? (p.type === 'game' ? 'Mavjud' : p.inStock + ' ta') : 'Tugagan'}</b></div>
+      <div class="kv"><span>Sotuvda</span><b>${p.inStock > 0 ? (p.type !== 'gift' ? 'Mavjud' : p.inStock + ' ta') : 'Tugagan'}</b></div>
       ${p.rentDay ? `<div class="kv"><span>Ijara narxi</span><b>${som(p.rentDay)} / kun</b></div><div class="kv"><span>Ijaraga bo'sh</span><b>${p.rentAvailable > 0 ? p.rentAvailable + ' ta' : 'Hozir band'}</b></div>` : ''}
-      ${p.needsInput === 'player_id' ? `<div class="kv"><span>Yetkazish</span><b>O'yinchi ID orqali</b></div>` : `<div class="kv"><span>Yetkazish</span><b>Telegram profilingizga</b></div>`}
+      <div class="kv"><span>Yetkazish</span><b>${p.needsInput === 'player_id' ? "O'yinchi ID orqali" : p.needsInput === 'email' ? 'E-mail manzilingizga' : 'Telegram profilingizga'}</b></div>
     </div>
     <div class="actions">
       ${PrimaryButton({ label: p.inStock > 0 ? 'Sotib olish' : 'Tugagan', action: 'buy', disabled: p.inStock <= 0 })}
@@ -172,16 +181,18 @@ function buySheet(p, ctx) {
   const enough = store.me.user.balance >= price;
   const key = newKey(); // one key per confirmation dialog: double taps can't create two orders
   const body = openSheet('Xaridni tasdiqlang', `
-    <div class="row"><span class="thumb"><img src="${esc(p.image)}" alt=""></span><span class="mid"><b>${esc(p.name)}</b><small>${p.type === 'game' ? "O'yin valyutasi" : "Telegram sovg'asi"}</small></span></div>
+    <div class="row"><span class="thumb"><img src="${esc(p.image)}" alt=""></span><span class="mid"><b>${esc(p.name)}</b><small>${p.type === 'game' ? "O'yin valyutasi" : p.type === 'sub' ? 'Obuna' : "Telegram sovg'asi"}</small></span></div>
     ${p.needsInput === 'player_id' ? `<label class="field"><span>O'yinchi ID</span><input id="pid" inputmode="numeric" maxlength="15" placeholder="Masalan: 5123456789" autocomplete="off"><div class="err" id="pidErr"></div></label>` : ''}
+    ${p.needsInput === 'email' ? `<label class="field"><span>E-mail (obuna shu manzilga ulanadi)</span><input id="pid" type="email" inputmode="email" maxlength="120" placeholder="siz@gmail.com" autocomplete="email"><div class="err" id="pidErr"></div></label>` : ''}
     <div class="box surface soft"><div class="kv"><span>Narx</span><b>${som(price)}</b></div><div class="kv"><span>Balansingiz</span><b>${som(store.me.user.balance)}</b></div>${enough ? `<div class="kv"><span>Xariddan keyin</span><b>${som(store.me.user.balance - price)}</b></div>` : ''}</div>
     <div style="height:14px"></div>${enough || !cardEnabled()
       ? PrimaryButton({ label: enough ? "Balansdan to'lash" : 'Tasdiqlash', attrs: 'id="confirmBuy"' }) + cardButton('cardBuy')
       : PrimaryButton({ label: "Karta orqali to'lash", attrs: 'id="cardBuy"', iconName: 'card' }) + '<div style="height:10px"></div>' + SecondaryButton({ label: "Hisobni to'ldirish", action: 'go:/wallet', iconName: 'plus' })}`);
   const readInput = () => {
-    if (p.needsInput !== 'player_id') return undefined;
+    if (p.needsInput !== 'player_id' && p.needsInput !== 'email') return undefined;
     const v = body.querySelector('#pid').value.trim();
-    if (!/^\d{5,15}$/.test(v)) { body.querySelector('#pidErr').textContent = "ID 5–15 ta raqamdan iborat bo'lishi kerak"; haptic('error'); return null; }
+    if (p.needsInput === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) { body.querySelector('#pidErr').textContent = "E-mail manzil noto'g'ri"; haptic('error'); return null; }
+    if (p.needsInput === 'player_id' && !/^\d{5,15}$/.test(v)) { body.querySelector('#pidErr').textContent = "ID 5–15 ta raqamdan iborat bo'lishi kerak"; haptic('error'); return null; }
     return v;
   };
   const card = body.querySelector('#cardBuy');
@@ -450,18 +461,21 @@ export const friends = {
 export const history = {
   nav: '/history', back: false,
   async render(ctx) {
-    const tab = ['purchases', 'rentals', 'payments'].includes(ctx.query.tab) ? ctx.query.tab : 'purchases';
+    const tab = ['purchases', 'services', 'rentals', 'payments'].includes(ctx.query.tab) ? ctx.query.tab : 'purchases';
     const d = await api('/history?type=' + tab);
     let list;
     if (tab === 'payments') list = d.items.map((x) => ledgerRow(x)).join('');
+    else if (tab === 'services') list = d.items.map((x) => `<button class="row pressable" data-action="go:/sorder/${x.id}"><span class="thumb"><img src="${svcIcon(x)}" alt=""></span>
+      <span class="mid"><b>${esc(x.title)}</b><small>#${x.id} · ${dateTime(x.createdAt)}${x.to ? ' · ' + esc(x.to) : ''}</small></span>
+      <span style="text-align:right"><span class="amt" style="display:block">${fmt(x.amount)}</span>${StatusTag(x.status)}</span></button>`).join('');
     else list = d.items.map((x) => `<div class="row"><span class="thumb"><img src="${esc(x.image)}" alt=""></span>
       <span class="mid"><b>${esc(x.name)}</b><small>#${x.id} · ${tab === 'rentals' ? `${x.days} kun · ${x.status === 'active' ? timeLeft(x.ends_at) + ' qoldi' : dateStr(x.ends_at) + ' gacha'}` : dateTime(x.created_at)}${x.input ? ' · ID ' + esc(x.input) : ''}</small></span>
       <span style="text-align:right"><span class="amt" style="display:block">${fmt(x.amount)}</span>${StatusTag(x.status)}</span></div>`).join('');
     return `
     ${TopBar({ title: 'Tarix', back: false })}
-    <div class="tabs">${[['purchases', 'Xaridlar'], ['rentals', 'Ijaralar'], ['payments', "To'lovlar"]].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="tab:${k}">${l}</button>`).join('')}</div>
+    <div class="tabs">${[['purchases', 'Xaridlar'], ['services', 'Xizmatlar'], ['rentals', 'Ijaralar'], ['payments', "To'lovlar"]].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-action="tab:${k}">${l}</button>`).join('')}</div>
     ${d.items.length ? `<div class="surface soft box">${list}</div>`
-      : EmptyState({ title: tab === 'purchases' ? "Hali xarid yo'q" : tab === 'rentals' ? "Hali ijara yo'q" : "Hali to'lov yo'q", action: tab === 'payments' ? 'go:/wallet' : tab === 'rentals' ? 'go:/rent' : 'go:/catalog?type=gift', label: tab === 'payments' ? "Hisobni to'ldirish" : tab === 'rentals' ? 'Ijaraga olish' : 'Katalogga o\'tish' })}`;
+      : EmptyState(tab === 'services' ? { title: "Hali xizmat buyurtmasi yo'q", action: 'go:/services', label: "Xizmatlarni ko'rish" } : { title: tab === 'purchases' ? "Hali xarid yo'q" : tab === 'rentals' ? "Hali ijara yo'q" : "Hali to'lov yo'q", action: tab === 'payments' ? 'go:/wallet' : tab === 'rentals' ? 'go:/rent' : 'go:/catalog?type=gift', label: tab === 'payments' ? "Hisobni to'ldirish" : tab === 'rentals' ? 'Ijaraga olish' : 'Katalogga o\'tish' })}`;
   },
   actions: { tab: (_b, t) => go('/history?tab=' + t, { replace: true }) },
 };
@@ -558,7 +572,7 @@ export const wallet = {
 
 /* =================================== CARD PAYMENT =================================== */
 const mmss = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-const payWhat = (p) => (p.product ? `${esc(p.product.name)}${p.kind === 'rent' ? ` · ${p.days} kun ijara` : ''}` : "Balans to'ldirish");
+const payWhat = (p) => (p.service ? `${esc(p.service.title)}${p.service.to ? ' → ' + esc(p.service.to) : ''}` : p.product ? `${esc(p.product.name)}${p.kind === 'rent' ? ` · ${p.days} kun ijara` : ''}` : "Balans to'ldirish");
 
 function payView(p) {
   const head = (img, title, text) => `<div class="center pay-state"><img class="float prize-art" src="${A}${img}" alt=""><h3>${title}</h3><p class="muted">${text}</p></div>`;
@@ -567,7 +581,7 @@ function payView(p) {
     return head('ui-elements/profile-wallet.png', "To'lov qabul qilindi", order
       ? (p.orderId ? `${payWhat(p)} · buyurtma #${p.orderId}.${p.extra ? ` Qo'shimcha ${som(p.extra)} balansingizda.` : ''}` : `${som(p.amount)} balansingizga tushdi, lekin buyurtma bajarilmadi. Administrator bilan bog'laning yoki balansdan qayta xarid qiling.`)
       : `<b style="color:#fff">+${som(p.amount)}</b> balansingizga qo'shildi.`)
-      + (order ? PrimaryButton({ label: p.kind === 'rent' ? 'Faol ijaralarim' : 'Xaridlar tarixi', action: p.kind === 'rent' ? 'go:/collection' : 'go:/history?tab=purchases' }) : PrimaryButton({ label: 'Balansga', action: 'go:/wallet' }));
+      + (order && p.kind === 'service' ? PrimaryButton({ label: 'Buyurtma holati', action: p.orderId ? 'go:/sorder/' + p.orderId : 'go:/history?tab=services' }) : order ? PrimaryButton({ label: p.kind === 'rent' ? 'Faol ijaralarim' : 'Xaridlar tarixi', action: p.kind === 'rent' ? 'go:/collection' : 'go:/history?tab=purchases' }) : PrimaryButton({ label: 'Balansga', action: 'go:/wallet' }));
   }
   if (p.status === 'cancelled') {
     const why = { timeout: "To'lov vaqti tugadi. Pul o'tkazgan bo'lsangiz, tushishi bilan baribir hisobga olinadi yoki administrator tekshiradi.", rejected: "Administrator chekni tasdiqlamadi. Savol bo'lsa yordamga yozing.", user: "To'lov bekor qilindi." }[p.cancelReason] || "To'lov bekor qilindi.";
