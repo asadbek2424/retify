@@ -100,6 +100,12 @@ async function handleUpdate(u) {
   }
   if (!isAdmin(from.id)) return;
   if (isForward(m)) return handleForwardedBankMessage(m);
+  // Userbot QR login waits for the 2FA password: plain text from this admin chat is the password.
+  if (text && !text.startsWith('/') && userbot().awaitingPassword(m.chat.id)) {
+    call('deleteMessage', { chat_id: m.chat.id, message_id: m.message_id }).catch(() => {});
+    userbot().providePassword(text);
+    return send(m.chat.id, 'Parol qabul qilindi va xabaringiz o\'chirildi. Tekshirilmoqda…');
+  }
   const [cmd0, a1, a2, ...rest] = text.split(/\s+/);
   const cmd = (cmd0 || '').replace(/@\w+$/, '');
   try {

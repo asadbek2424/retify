@@ -14,7 +14,7 @@ const POLL_MS = 2 * 60e3;       // safety net: re-read the last messages, duplic
 const QR_LOGIN_MS = 3 * 60e3;
 let client = null, state = 'off', lastError = '', me = null, pollTimer = null;
 let botIds = new Map();         // user id -> username of bank bots
-let loginBusy = false, pendingPassword = null;
+let loginBusy = false, pendingPassword = null, passwordChat = null;
 
 const configured = () => !!(config.userbotApiId && config.userbotApiHash);
 const newClient = (session) => new TelegramClient(new StringSession(session), config.userbotApiId, config.userbotApiHash,
@@ -103,12 +103,13 @@ async function logout() {
   state = 'off';
 }
 
-/** Admin sent /2fa PASSWORD while the QR login waits for it. */
+/** Admin sent the 2FA password (with or without /2fa) while the QR login waits for it. */
 function providePassword(pw) {
   if (!pendingPassword || !pw) return false;
-  pendingPassword(pw); pendingPassword = null;
+  pendingPassword(pw); pendingPassword = null; passwordChat = null;
   return true;
 }
+const awaitingPassword = (chatId) => !!pendingPassword && String(passwordChat) === String(chatId);
 
 /** /userbot: shows a login QR to the admin; scan it in Telegram -> Settings -> Devices -> Link Desktop Device. */
 async function qrLogin(chatId) {
@@ -130,9 +131,9 @@ async function qrLogin(chatId) {
         qrMsgId = m && m.message_id;
       },
       password: async (hint) => {
-        await tg.send(chatId, `Akkauntda 2 bosqichli parol bor${hint ? ` (ishora: ${tg.escHtml(hint)})` : ''}. 3 daqiqa ichida yuboring:\n/2fa PAROL\n(xabaringiz darhol o'chiriladi)`);
+        await tg.send(chatId, `Akkauntda 2 bosqichli parol bor${hint ? ` (ishora: ${tg.escHtml(hint)})` : ''}. 3 daqiqa ichida parolni shu chatga yozing.\nXabaringiz darhol o'chiriladi.`);
         return new Promise((resolve, reject) => {
-          pendingPassword = resolve;
+          pendingPassword = resolve; passwordChat = chatId;
           setTimeout(() => { if (pendingPassword === resolve) { pendingPassword = null; reject(new Error("Parol kelmadi")); } }, QR_LOGIN_MS);
         });
       },
@@ -152,8 +153,8 @@ async function qrLogin(chatId) {
     if (qrMsgId) tg.call('deleteMessage', { chat_id: chatId, message_id: qrMsgId }).catch(() => {});
     await tg.send(chatId, '❌ Userbot ulanmadi: ' + tg.escHtml(e.message));
   } finally {
-    clearTimeout(timer); loginBusy = false; pendingPassword = null;
+    clearTimeout(timer); loginBusy = false; pendingPassword = null; passwordChat = null;
   }
 }
 
-module.exports = { start, status, qrLogin, logout, providePassword, refreshBankBots, catchUp };
+module.exports = { start, status, qrLogin, logout, providePassword, awaitingPassword, refreshBankBots, catchUp };
